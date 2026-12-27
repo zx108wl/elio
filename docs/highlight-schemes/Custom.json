@@ -1,0 +1,12 @@
+{
+  "user": "#62E5F6",
+  "host": "#8ABFFF",
+  "path": "#B7BEFF",
+  "sign": "#88F6DE",
+  "error": "#DFABFF",
+  "warning": "#B9AEFF",
+  "success": "#62E5CC",
+  "address": "#84BAFF",
+  "hardware": "#C095FF",
+  "service": "#8FB6CD"
+}

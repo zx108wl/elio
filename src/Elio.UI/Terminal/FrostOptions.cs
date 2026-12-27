@@ -4,20 +4,30 @@ using Elio.Core;
 namespace Elio.UI.Terminal;
 
 /// <summary>Local output styling. One immutable set of options is shared by all panes until Settings is saved.</summary>
-internal sealed record FrostOptions : IVersionedFile
+[method: JsonConstructor]
+internal sealed record FrostOptions(
+    int SchemaVersion = FrostOptions.Version,
+    bool Enabled = true,
+    string Scheme = FrostPalette.DefaultName,
+    string FileName = "Custom.json",
+    bool Prompt = true,
+    bool Addresses = true,
+    bool Levels = true,
+    bool Hardware = true,
+    bool Services = true,
+    [property: JsonPropertyName("Custom"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    FrostPalette? LegacyCustom = null) : IVersionedFile
 {
     public const string CustomScheme = "Custom";
-    public int SchemaVersion { get; init; } = 1;
-    int IVersionedFile.SupportedVersion => 1;
+    public const int Version = 2;
+    int IVersionedFile.SupportedVersion => Version;
 
-    public bool Enabled { get; init; } = true;
-    public string Scheme { get; init; } = FrostPalette.DefaultName;
+    // JsonFileStore needs a parameterless constructor. JSON uses the defaults above for older files.
+    public FrostOptions() : this(Version) { }
+
+    // Resolve the file once, outside the render thread. Only its name belongs in the settings.
+    [JsonIgnore]
     public FrostPalette Custom { get; init; } = FrostPalette.Default;
-    public bool Prompt { get; init; } = true;
-    public bool Addresses { get; init; } = true;
-    public bool Levels { get; init; } = true;
-    public bool Hardware { get; init; } = true;
-    public bool Services { get; init; } = true;
 
     [JsonIgnore]
     public FrostPalette Palette => Scheme == CustomScheme ? Custom

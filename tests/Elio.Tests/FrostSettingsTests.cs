@@ -1,5 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
+using Avalonia.Media;
 using Elio.UI;
 using Elio.UI.Terminal;
 
@@ -61,35 +63,71 @@ public sealed class FrostSettingsTests(WindowFixture app)
     });
 
     [Fact]
-    public void ACustomColorMustBeValidBeforeItCanBeSaved() => app.Run(window =>
+    public void ACustomFileCanBeDiscoveredPreviewedAndReloadedWithoutLosingTheLastGoodColors() => app.Run(window =>
     {
         FrostOptions before = AppServices.Frost;
-        try
+        string name = $"test-{Guid.NewGuid():N}.json";
+        string path = Path.Combine(AppServices.Palettes.Folder, name);
+        void Open()
         {
             window.Click(window.Find<Button>("footer-settings"));
+            window.Settle();
+        }
+        void Save() => window.Click(window.Find<Button>("primary", window.Dialogs));
+        void Reload() => window.Click(window.Find<Button>("frost-reload", window.Dialogs));
+        ComboBox Scheme() => window.Find<ComboBox>("frost-scheme", window.Dialogs);
+        ComboBox Files() => window.Find<ComboBox>("frost-file", window.Dialogs);
+
+        try
+        {
+            Open();
             var enabled = window.Find<CheckBox>("frost-enabled", window.Dialogs);
             if (enabled.IsChecked != true) window.Click(enabled, fromLeft: 10);
-            var scheme = window.Find<ComboBox>("frost-scheme", window.Dialogs);
-            scheme.SelectedIndex = scheme.ItemCount - 1;
-            window.Settle(); // Lay out the newly visible custom fields before scrolling to one.
-            TextBox error = window.Find<TextBox>("frost-color-error", window.Dialogs);
-            Button save = window.Find<Button>("primary", window.Dialogs);
-            window.Type(error, "#12");
-            window.Click(save);
-            Assert.True(window.Dialogs.IsVisible);
-            Assert.NotEmpty(window.Find<TextBlock>("frost-validation", window.Dialogs).Text!);
-            Assert.Equal(before, AppServices.Frost);
+            Scheme().SelectedIndex = Scheme().ItemCount - 1;
+            window.Settle();
 
-            window.Type(error, "#83b9ff");
-            window.Click(save);
+            File.WriteAllText(path, """{"error":"#83B9FF"}""");
+            Reload();
+            Files().SelectedItem = name;
+            Assert.Equal(name, Files().SelectedItem);
+            Save();
             Assert.False(window.Dialogs.IsVisible);
             FrostOptions saved = WindowDriver.Saved<FrostOptions>("FrostStore");
             Assert.Equal(FrostOptions.CustomScheme, saved.Scheme);
-            Assert.Equal(0x83B9FFu, saved.Custom.Error);
-            Assert.Equal(saved.Custom, AppServices.Appearance.Frost.Palette);
+            Assert.Equal(name, saved.FileName);
+            Assert.Equal(0x83B9FFu, AppServices.Appearance.Frost.Palette.Error);
+
+            Open();
+            Assert.Equal(name, Files().SelectedItem);
+            File.WriteAllText(path, """{"error":"#AB90EF"}""");
+            Reload();
+            var preview = window.Find<TextBlock>("frost-preview", window.Dialogs);
+            Run error = Assert.Single(preview.Inlines!.OfType<Run>(), run => run.Text == "ERROR");
+            Assert.Equal(Color.Parse("#AB90EF"), Assert.IsAssignableFrom<ISolidColorBrush>(error.Foreground).Color);
+            Assert.Equal(0x83B9FFu, AppServices.Appearance.Frost.Palette.Error);
+            Save();
+            Assert.Equal(0xAB90EFu, AppServices.Appearance.Frost.Palette.Error);
+
+            // A file can become invalid between preview and Save.
+            Open();
+            File.WriteAllText(path, """{"error":"#12"}""");
+            Save();
+            Assert.True(window.Dialogs.IsVisible);
+            Assert.NotEmpty(window.Find<TextBlock>("frost-validation", window.Dialogs).Text!);
+            window.Press(PhysicalKey.Escape);
+            Assert.False(window.Dialogs.IsVisible);
+            Assert.Equal(0xAB90EFu, AppServices.Appearance.Frost.Palette.Error);
+            Assert.Equal(saved, WindowDriver.Saved<FrostOptions>("FrostStore"));
+
+            Open();
+            Scheme().SelectedItem = "Glacier";
+            Save();
+            Assert.False(window.Dialogs.IsVisible);
+            Assert.Equal("Glacier", AppServices.Frost.Scheme);
         }
         finally
         {
+            File.Delete(path);
             AppServices.SaveFrost(before);
             AppServices.SaveSettings();
         }

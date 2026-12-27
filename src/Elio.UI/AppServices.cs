@@ -184,11 +184,12 @@ public static class AppServices
     public static AppSettings Settings { get; } = SettingsStore.Load();
 
     private static bool _frostUnreadable;
+    internal static FrostPaletteFiles Palettes { get; } = new(Path.Combine(ElioPaths.DataDirectory, "highlight-schemes"));
     internal static FrostOptions Frost { get; private set; } = LoadFrost();
 
     private static FrostOptions LoadFrost()
     {
-        try { return FrostStore.Load(); }
+        try { return Palettes.Initialize(FrostStore.Load()); }
         catch (Exception ex) when (ex is NewerFileException or IOException or UnauthorizedAccessException)
         {
             // A drawing preference must not keep the user from opening a terminal.

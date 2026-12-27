@@ -1,9 +1,9 @@
-using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Elio.Core;
 using Elio.UI.Terminal;
 
@@ -18,7 +18,7 @@ public sealed partial class DialogHost
         private readonly CheckBox _enabled, _prompt, _addresses, _levels, _hardware, _services;
         private readonly ComboBox _scheme;
         private readonly string[] _schemes = [.. FrostPalette.Presets.Keys, FrostOptions.CustomScheme];
-        private readonly List<(string Label, TextBox Box)> _colors = [];
+        private readonly ComboBox _file = new() { HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "frost-file" };
 
         public StackPanel View { get; }
         public TextBlock Error { get; } = new() { Foreground = ElioColors.Danger, TextWrapping = TextWrapping.Wrap, Tag = "frost-validation" };
@@ -41,27 +41,23 @@ public sealed partial class DialogHost
             _services = Check(L.T("Service names"), options.Services, "frost-services");
             var categories = new WrapPanel { ItemSpacing = 12, Children = { _prompt, _addresses, _levels, _hardware, _services } };
 
-            var custom = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
-            void AddColor(string label, string tag, uint rgb)
+            Button open = MakeButton(L.T("Open folder"), primary: false);
+            open.Tag = "frost-folder";
+            open.IsVisible = !AppServices.MobileLayout;
+            Button import = MakeButton(L.T("Import…"), primary: false);
+            import.Tag = "frost-import";
+            Button reload = MakeButton(L.T("Reload"), primary: false);
+            reload.Tag = "frost-reload";
+            var custom = new StackPanel
             {
-                TextBox box = Input($"#{rgb:X6}", tag: "frost-color-" + tag);
-                box.FontFamily = ElioStyle.CodeFont;
-                box.Width = 110;
-                custom.Children.Add(Field(label, box));
-                _colors.Add((label, box));
-            }
-
-            FrostPalette palette = options.Custom;
-            AddColor(L.T("User name"), "user", palette.User);
-            AddColor(L.T("Host name"), "host", palette.Host);
-            AddColor(L.T("Path"), "path", palette.Path);
-            AddColor(L.T("Prompt symbol"), "sign", palette.Sign);
-            AddColor(L.T("Error"), "error", palette.Error);
-            AddColor(L.T("Warning"), "warning", palette.Warning);
-            AddColor(L.T("Success"), "success", palette.Success);
-            AddColor(L.T("IP addresses"), "address", palette.Address);
-            AddColor(L.T("Hardware alerts"), "hardware", palette.Hardware);
-            AddColor(L.T("Service names"), "service", palette.Service);
+                Spacing = 8,
+                Children =
+                {
+                    Field(L.T("Highlight scheme file (.json)"), _file),
+                    new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { open, import, reload } },
+                    Label(L.T("Import copies a file into the schemes folder. Edit the copy, then reload to preview it and save to apply it.")),
+                }
+            };
 
             var theme = AppServices.Appearance.Theme;
             var preview = new TextBlock
@@ -75,9 +71,9 @@ public sealed partial class DialogHost
                 Children =
                 {
                     Field(L.T("Highlight scheme"), _scheme),
+                    custom,
                     new Border { Background = Brush(theme.Background), Padding = new Thickness(10, 8), CornerRadius = new CornerRadius(6), Child = preview },
                     categories,
-                    custom,
                     new Expander
                     {
                         Header = L.T("Custom keywords"), Tag = "frost-keywords", HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -87,6 +83,10 @@ public sealed partial class DialogHost
             };
             View = new StackPanel { Spacing = 8, Children = { _enabled, details, Error } };
 
+            bool listing = false;
+            FrostPalette palette = options.Custom;
+            void RefreshPreview() => preview.Inlines = Preview(Selection() with { Custom = palette });
+
             void Refresh()
             {
                 bool valid = TryRead(out FrostOptions current, out string problem);
@@ -94,43 +94,115 @@ public sealed partial class DialogHost
                 custom.IsVisible = current.Scheme == FrostOptions.CustomScheme;
                 Error.IsVisible = !valid;
                 Error.Text = problem;
-                if (current.Enabled && valid) preview.Inlines = Preview(current);
+                preview.IsVisible = valid;
+                if (!current.Enabled || !valid) return;
+                palette = current.Custom;
+                RefreshPreview();
             }
 
-            _enabled.IsCheckedChanged += (_, _) => Refresh();
-            _scheme.SelectionChanged += (_, _) => Refresh();
-            foreach (CheckBox check in categories.Children) check.IsCheckedChanged += (_, _) => Refresh();
-            foreach (var color in _colors) color.Box.TextChanged += (_, _) => Refresh();
-            Refresh();
+            void Reload(string? selected = null)
+            {
+                string? listingError = null;
+                if (_enabled.IsChecked == true && Scheme == FrostOptions.CustomScheme)
+                {
+                    selected ??= FileName;
+                    string[] names;
+                    try { names = AppServices.Palettes.Names(); }
+                    catch (Exception ex) when (FileProblem(ex))
+                    {
+                        names = [];
+                        listingError = ex.Message;
+                    }
+                    // Keep a missing file selected so Save cannot silently switch to a different scheme.
+                    if (!names.Contains(selected)) names = [selected, .. names];
+                    listing = true;
+                    _file.ItemsSource = names;
+                    _file.SelectedItem = selected;
+                    listing = false;
+                }
+                Refresh();
+                if (listingError is not null && !Error.IsVisible) ShowProblem(listingError);
+            }
+
+            _enabled.IsCheckedChanged += (_, _) => Reload();
+            _scheme.SelectionChanged += (_, _) => Reload();
+            _file.SelectionChanged += (_, _) => { if (!listing) Refresh(); };
+            foreach (CheckBox check in categories.Children) check.IsCheckedChanged += (_, _) => RefreshPreview();
+            reload.Click += (_, _) => Reload();
+            open.Click += async (_, _) =>
+            {
+                if (TopLevel.GetTopLevel(open) is not { } window) return;
+                try
+                {
+                    string folder = AppServices.Palettes.Folder;
+                    if (!await window.Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder)))
+                        ShowProblem(L.T("Could not open: {0}", folder));
+                }
+                catch (Exception ex) when (FileProblem(ex)) { ShowProblem(ex.Message); }
+            };
+            import.Click += async (_, _) =>
+            {
+                if (TopLevel.GetTopLevel(import)?.StorageProvider is not { CanOpen: true } storage)
+                {
+                    ShowProblem(L.T("The file picker is unavailable."));
+                    return;
+                }
+                try
+                {
+                    IReadOnlyList<IStorageFile> files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+                    {
+                        Title = L.T("Import a highlight scheme"),
+                        AllowMultiple = false,
+                        FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"], MimeTypes = ["application/json"] }]
+                    });
+                    if (files.Count == 0) return;
+                    using IStorageFile file = files[0];
+                    await using Stream stream = await file.OpenReadAsync();
+                    Reload(AppServices.Palettes.Import(file.Name, stream));
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) when (FileProblem(ex)) { ShowProblem(ex.Message); }
+            };
+            Reload();
         }
+
+        private static bool FileProblem(Exception ex) => ex is IOException or InvalidDataException
+            or UnauthorizedAccessException or ArgumentException or NotSupportedException;
+
+        private void ShowProblem(string text)
+        {
+            Error.Text = text;
+            Error.IsVisible = true;
+        }
+
+        private string Scheme => _schemes[Math.Max(0, _scheme.SelectedIndex)];
+        private string FileName => _file.SelectedItem as string ?? _original.FileName;
+
+        private FrostOptions Selection() => _original with
+        {
+            Enabled = _enabled.IsChecked == true,
+            Scheme = Scheme,
+            FileName = FileName,
+            Prompt = _prompt.IsChecked == true,
+            Addresses = _addresses.IsChecked == true,
+            Levels = _levels.IsChecked == true,
+            Hardware = _hardware.IsChecked == true,
+            Services = _services.IsChecked == true,
+        };
 
         public bool TryRead(out FrostOptions options, out string problem)
         {
-            options = _original with
-            {
-                Enabled = _enabled.IsChecked == true,
-                Scheme = _schemes[Math.Max(0, _scheme.SelectedIndex)],
-                Prompt = _prompt.IsChecked == true,
-                Addresses = _addresses.IsChecked == true,
-                Levels = _levels.IsChecked == true,
-                Hardware = _hardware.IsChecked == true,
-                Services = _services.IsChecked == true,
-            };
+            options = Selection();
             problem = string.Empty;
-            Span<uint> rgb = stackalloc uint[_colors.Count];
-            for (int i = 0; i < _colors.Count; i++)
-            {
-                var (label, box) = _colors[i];
-                string value = box.Text?.Trim() ?? string.Empty;
-                if (value.Length == 7 && value[0] == '#' &&
-                    uint.TryParse(value.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out rgb[i])) continue;
+            if (!options.Enabled || options.Scheme != FrostOptions.CustomScheme) return true;
 
-                // An unfinished edit to a hidden palette must not prevent saving another scheme.
-                if (!options.Enabled || options.Scheme != FrostOptions.CustomScheme) return true;
-                problem = L.T("Enter a color in #RRGGBB format for {0}.", label);
+            // Recheck the file on Save in case an external editor changed it after the preview.
+            try { options = options with { Custom = AppServices.Palettes.Read(options.FileName) }; }
+            catch (Exception ex) when (FileProblem(ex))
+            {
+                problem = L.T("Could not load {0}: {1}", options.FileName, ex.Message);
                 return false;
             }
-            options = options with { Custom = new FrostPalette(rgb[0], rgb[1], rgb[2], rgb[3], rgb[4], rgb[5], rgb[6], rgb[7], rgb[8], rgb[9]) };
             return true;
         }
 
