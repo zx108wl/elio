@@ -46,17 +46,16 @@ public sealed partial class DialogHost
             open.IsVisible = !AppServices.MobileLayout;
             Button import = MakeButton(L.T("Import…"), primary: false);
             import.Tag = "frost-import";
+            ToolTip.SetTip(import, L.T("Import copies a file into the schemes folder. Edit the copy, then reload to preview it and save to apply it."));
             Button reload = MakeButton(L.T("Reload"), primary: false);
             reload.Tag = "frost-reload";
-            var custom = new StackPanel
+            var fileField = Field(L.T("Highlight scheme file (.json)"), _file);
+            var ruleCount = Label(string.Empty);
+            ruleCount.Tag = "frost-rule-count";
+            var legacy = new Expander
             {
-                Spacing = 8,
-                Children =
-                {
-                    Field(L.T("Highlight scheme file (.json)"), _file),
-                    new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { open, import, reload } },
-                    Label(L.T("Import copies a file into the schemes folder. Edit the copy, then reload to preview it and save to apply it.")),
-                }
+                Header = L.T("Global keywords (older files only)"), Tag = "frost-keywords", HorizontalAlignment = HorizontalAlignment.Stretch,
+                Content = Field(L.T("Text to highlight (one per line: #ff5555 error)"), keywords),
             };
 
             var theme = AppServices.Appearance.Theme;
@@ -71,32 +70,34 @@ public sealed partial class DialogHost
                 Children =
                 {
                     Field(L.T("Highlight scheme"), _scheme),
-                    custom,
+                    fileField,
+                    ruleCount,
+                    new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { open, import, reload } },
+                    Label(L.T("Edit rules in the JSON file, reload to preview, then save. Only files without a rules field use global keywords.")),
                     new Border { Background = Brush(theme.Background), Padding = new Thickness(10, 8), CornerRadius = new CornerRadius(6), Child = preview },
                     categories,
-                    new Expander
-                    {
-                        Header = L.T("Custom keywords"), Tag = "frost-keywords", HorizontalAlignment = HorizontalAlignment.Stretch,
-                        Content = Field(L.T("Text to highlight (one per line: #ff5555 error)"), keywords),
-                    },
+                    legacy,
                 },
             };
             View = new StackPanel { Spacing = 8, Children = { _enabled, details, Error } };
 
             bool listing = false;
-            FrostPalette palette = options.Custom;
-            void RefreshPreview() => preview.Inlines = Preview(Selection() with { Custom = palette });
+            FrostProfile? profile = null;
+            void RefreshPreview() => preview.Inlines = Preview(Selection() with { Profile = profile });
 
             void Refresh()
             {
                 bool valid = TryRead(out FrostOptions current, out string problem);
                 details.IsVisible = current.Enabled;
-                custom.IsVisible = current.Scheme == FrostOptions.CustomScheme;
+                fileField.IsVisible = import.IsVisible = current.Scheme == FrostOptions.CustomScheme;
+                profile = current.Profile;
+                string count = profile?.Rules is { } rules ? L.T("File rules ({0})", rules.Count) : L.T("No rules field");
+                ruleCount.Text = valid ? $"{ActiveFile} · {count}" : ActiveFile;
+                legacy.IsVisible = valid && profile?.Rules is null && !string.IsNullOrWhiteSpace(keywords.Text);
                 Error.IsVisible = !valid;
                 Error.Text = problem;
                 preview.IsVisible = valid;
                 if (!current.Enabled || !valid) return;
-                palette = current.Custom;
                 RefreshPreview();
             }
 
@@ -134,7 +135,7 @@ public sealed partial class DialogHost
                 if (TopLevel.GetTopLevel(open) is not { } window) return;
                 try
                 {
-                    string folder = AppServices.Palettes.Folder;
+                    string folder = Scheme == FrostOptions.CustomScheme ? AppServices.Palettes.Folder : AppServices.Palettes.PresetFolder;
                     if (!await window.Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder)))
                         ShowProblem(L.T("Could not open: {0}", folder));
                 }
@@ -177,12 +178,14 @@ public sealed partial class DialogHost
 
         private string Scheme => _schemes[Math.Max(0, _scheme.SelectedIndex)];
         private string FileName => _file.SelectedItem as string ?? _original.FileName;
+        private string ActiveFile => Scheme == FrostOptions.CustomScheme ? FileName : Scheme + ".json";
 
         private FrostOptions Selection() => _original with
         {
             Enabled = _enabled.IsChecked == true,
             Scheme = Scheme,
             FileName = FileName,
+            Profile = null,
             Prompt = _prompt.IsChecked == true,
             Addresses = _addresses.IsChecked == true,
             Levels = _levels.IsChecked == true,
@@ -194,13 +197,13 @@ public sealed partial class DialogHost
         {
             options = Selection();
             problem = string.Empty;
-            if (!options.Enabled || options.Scheme != FrostOptions.CustomScheme) return true;
+            if (!options.Enabled) return true;
 
             // Recheck the file on Save in case an external editor changed it after the preview.
-            try { options = options with { Custom = AppServices.Palettes.Read(options.FileName) }; }
+            try { options = AppServices.Palettes.Resolve(options); }
             catch (Exception ex) when (FileProblem(ex))
             {
-                problem = L.T("Could not load {0}: {1}", options.FileName, ex.Message);
+                problem = L.T("Could not load {0}: {1}", ActiveFile, ex.Message);
                 return false;
             }
             return true;
@@ -212,10 +215,11 @@ public sealed partial class DialogHost
         private static InlineCollection Preview(FrostOptions options)
         {
             var runs = new InlineCollection();
+            var highlights = options.Profile?.Rules ?? AppServices.Appearance.Highlights;
             void Line(string line)
             {
                 Span<uint> ink = stackalloc uint[line.Length];
-                FrostMatcher.Paint(line, ink, options);
+                FrostMatcher.Paint(line, ink, options, highlights);
                 for (int start = 0, end; start < line.Length; start = end)
                 {
                     end = start + 1;
@@ -228,6 +232,8 @@ public sealed partial class DialogHost
             Line("dev@bmc:~/logs$ journalctl -f");
             runs.Add(new Run("\n"));
             Line("bmc[42]: ERROR WARN OK 192.0.2.1 CPU0_CATERR");
+            runs.Add(new Run("\n"));
+            Line("SOC_READY FAN_1 FAN_12");
             return runs;
         }
     }

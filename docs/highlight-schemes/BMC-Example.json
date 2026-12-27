@@ -1,0 +1,19 @@
+{
+  "user": "#6CE5FA",
+  "host": "#8FC7FF",
+  "path": "#C5C1FF",
+  "sign": "#94F3EB",
+  "error": "#E0ABFF",
+  "warning": "#B9AEFF",
+  "success": "#62E5CC",
+  "address": "#84BAFF",
+  "hardware": "#BD9CFF",
+  "service": "#8FB6CD",
+  "rules": [
+    { "keyword": "SOC_READY", "color": "success" },
+    { "keyword": "No data", "color": "warning" },
+    { "keyword": "传感器故障", "color": "error" },
+    { "regex": "\\b(?:FAN|PSU)_[0-9]+\\b", "color": "hardware", "caseSensitive": true },
+    { "regex": "\\b0x[0-9a-f]+\\b", "color": "#71DAFF" }
+  ]
+}

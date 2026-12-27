@@ -5,13 +5,14 @@ using Elio.Core;
 
 namespace Elio.UI.Terminal;
 
-/// <summary>Small, editable foreground palettes. No paths, commands or patterns come from the JSON.</summary>
+/// <summary>Local colors and ordered output rules. Only the selected file is parsed and compiled.</summary>
 internal sealed class FrostPaletteFiles(string folder)
 {
     private const int MaxBytes = 32 * 1024;
     public string Folder { get; } = folder;
+    public string PresetFolder { get; } = Path.Combine(folder, "presets");
 
-    public FrostOptions Initialize(FrostOptions options)
+    public FrostOptions Initialize(FrostOptions options, bool legacyKeywords = false)
     {
         // Only seed a new folder. An existing file may have been edited outside Elio.
         try
@@ -20,25 +21,50 @@ internal sealed class FrostPaletteFiles(string folder)
             {
                 PrivateFiles.CreateDirectory(Folder);
                 string path = FilePath("Custom.json");
-                if (!File.Exists(path)) AddFile(path, Template(options.LegacyCustom ?? FrostPalette.Default));
+                if (!File.Exists(path)) AddFile(path, Template(options.LegacyCustom ?? FrostPalette.Default, legacyKeywords));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             // Keep the old settings intact if the upgrade could not write its template.
-            return options with { Custom = options.LegacyCustom ?? FrostPalette.Default };
+            if (options.Scheme == FrostOptions.CustomScheme && options.LegacyCustom is { } old)
+                return options with { Profile = new FrostProfile(old, null) };
         }
 
-        FrostPalette palette = FrostPalette.Default;
-        if (options.Scheme == FrostOptions.CustomScheme)
+        // Presets live separately so importing a similarly named file cannot change a built-in scheme.
+        try
         {
-            try { palette = Read(options.FileName); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+            PrivateFiles.CreateDirectory(PresetFolder);
+            foreach (var (name, colors) in FrostPalette.Presets)
             {
-                // Keep the filename for repair in Settings. A bad palette must not stop a connection.
+                string path = Path.Combine(PresetFolder, name + ".json");
+                if (!File.Exists(path)) AddFile(path, Template(colors, legacyKeywords));
             }
         }
-        return options with { SchemaVersion = FrostOptions.Version, LegacyCustom = null, Custom = palette };
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Read-only installations can use built-in colors or read existing files.
+        }
+
+        options = options with { SchemaVersion = FrostOptions.Version, LegacyCustom = null, Profile = null };
+        try { return Resolve(options); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            // Startup keeps the selection for repair in Settings, without reusing another file's rules.
+            return options;
+        }
+    }
+
+    public FrostOptions Resolve(FrostOptions options)
+    {
+        if (!options.Enabled) return options with { Profile = null };
+        if (options.Scheme == FrostOptions.CustomScheme)
+            return options with { Profile = ReadProfile(FilePath(options.FileName), FrostPalette.Default) };
+
+        if (!FrostPalette.Presets.TryGetValue(options.Scheme, out FrostPalette? colors))
+            return options with { Profile = null };
+        string path = FilePath(options.Scheme + ".json", PresetFolder);
+        return options with { Profile = File.Exists(path) ? ReadProfile(path, colors) : null };
     }
 
     public string[] Names()
@@ -53,19 +79,21 @@ internal sealed class FrostPaletteFiles(string folder)
         name is { Length: > 5 } && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
         && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name.AsSpan().IndexOfAny('/', '\\', ':') < 0;
 
-    private string FilePath(string name)
+    private string FilePath(string name, string? directory = null)
     {
         if (!ValidName(name)) throw new ArgumentException(L.T("Choose a JSON file in the highlight folder."));
-        string path = Path.Combine(Folder, name);
+        string path = Path.Combine(directory ?? Folder, name);
         if (File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
             throw new InvalidDataException(L.T("Choose a JSON file in the highlight folder."));
         return path;
     }
 
-    public FrostPalette Read(string fileName)
+    public FrostPalette Read(string fileName) => ReadProfile(FilePath(fileName), FrostPalette.Default).Palette;
+
+    private static FrostProfile ReadProfile(string path, FrostPalette fallback)
     {
-        using var stream = File.OpenRead(FilePath(fileName));
-        return Parse(Contents(stream));
+        using var stream = File.OpenRead(path);
+        return Parse(Contents(stream), fallback);
     }
 
     public string Import(string fileName, Stream source)
@@ -73,7 +101,7 @@ internal sealed class FrostPaletteFiles(string folder)
         string path = FilePath(fileName);
         if (File.Exists(path)) throw new IOException(L.T("A highlight file named {0} already exists. Rename the file before importing it.", fileName));
         ReadOnlyMemory<byte> contents = Contents(source);
-        Parse(contents);
+        Parse(contents, FrostPalette.Default);
         PrivateFiles.CreateDirectory(Folder);
         AddFile(path, contents.Span);
         return fileName;
@@ -94,7 +122,7 @@ internal sealed class FrostPaletteFiles(string folder)
         return bytes.AsMemory(0, count);
     }
 
-    private static FrostPalette Parse(ReadOnlyMemory<byte> bytes)
+    private static FrostProfile Parse(ReadOnlyMemory<byte> bytes, FrostPalette fallback)
     {
         if (bytes.Span.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[Encoding.UTF8.Preamble.Length..];
         try
@@ -105,9 +133,10 @@ internal sealed class FrostPaletteFiles(string folder)
             });
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || root.GetPropertyCount() == 0) throw new JsonException();
-            FrostPalette palette = FrostPalette.Default;
+            FrostPalette palette = fallback;
             foreach (JsonProperty field in root.EnumerateObject())
             {
+                if (field.NameEquals("rules")) continue;
                 if (field.Value.ValueKind != JsonValueKind.String || field.Value.GetString() is not { Length: 7 } value
                     || value[0] != '#' || !uint.TryParse(value.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint rgb))
                     throw new InvalidDataException(L.T("Enter a color in #RRGGBB format for {0}.", field.Name));
@@ -127,15 +156,17 @@ internal sealed class FrostPaletteFiles(string folder)
                     _ => throw new InvalidDataException(L.T("Unknown highlight color: {0}", field.Name))
                 };
             }
-            return palette;
+            // Resolve named colors after reading the entire palette, independent of JSON property order.
+            return new FrostProfile(palette,
+                root.TryGetProperty("rules", out JsonElement rules) ? FrostRuleParser.Parse(rules, palette) : null);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            throw new InvalidDataException(L.T("Use a UTF-8 JSON object with at least one color and no duplicate keys."), ex);
+            throw new InvalidDataException(L.T("Use a UTF-8 JSON object with colors or rules and no duplicate keys."), ex);
         }
     }
 
-    private static byte[] Template(FrostPalette palette) => Encoding.UTF8.GetBytes($$"""
+    private static byte[] Template(FrostPalette palette, bool legacyKeywords) => Encoding.UTF8.GetBytes($$"""
         {
           "user": "#{{palette.User:X6}}",
           "host": "#{{palette.Host:X6}}",
@@ -146,7 +177,7 @@ internal sealed class FrostPaletteFiles(string folder)
           "success": "#{{palette.Success:X6}}",
           "address": "#{{palette.Address:X6}}",
           "hardware": "#{{palette.Hardware:X6}}",
-          "service": "#{{palette.Service:X6}}"
+          "service": "#{{palette.Service:X6}}"{{(legacyKeywords ? "" : ",\n  \"rules\": []")}}
         }
         """);
 }

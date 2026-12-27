@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Terminal output highlighting in Settings with five foreground color schemes, editable colors, a preview and switches for prompts, IP addresses, log levels, hardware alerts and service names. Existing keyword rules now color text and follow the same switch.
 - Custom foreground schemes are separate JSON files. Import a file or edit a local copy, then reload and preview it before applying it to open terminals.
+- Each preset and custom scheme can define its own ordered keyword and regular expression rules. Files without a rules list retain the previous global keywords.
 
 ## [0.5.1] - 2026-12-26
 

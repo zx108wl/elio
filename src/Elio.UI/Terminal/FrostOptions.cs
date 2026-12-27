@@ -1,7 +1,11 @@
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Elio.Core;
 
 namespace Elio.UI.Terminal;
+
+/// <summary>Null rules allow legacy keywords. An empty list explicitly opts out of them.</summary>
+internal sealed record FrostProfile(FrostPalette Palette, IReadOnlyList<(Regex Pattern, uint Color)>? Rules);
 
 /// <summary>Local output styling. One immutable set of options is shared by all panes until Settings is saved.</summary>
 [method: JsonConstructor]
@@ -27,11 +31,10 @@ internal sealed record FrostOptions(
 
     // Resolve the file once, outside the render thread. Only its name belongs in the settings.
     [JsonIgnore]
-    public FrostPalette Custom { get; init; } = FrostPalette.Default;
+    public FrostProfile? Profile { get; init; }
 
     [JsonIgnore]
-    public FrostPalette Palette => Scheme == CustomScheme ? Custom
-        : FrostPalette.Presets.GetValueOrDefault(Scheme, FrostPalette.Default);
+    public FrostPalette Palette => Profile?.Palette ?? FrostPalette.Presets.GetValueOrDefault(Scheme, FrostPalette.Default);
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]

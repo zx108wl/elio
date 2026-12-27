@@ -50,7 +50,8 @@ internal static partial class FrostMatcher
             return;
         }
 
-        // Explicit rules take priority. One slow expression must not prevent the next from running.
+        // An explicit list belongs to this file alone. The last matching rule wins.
+        custom = options.Profile?.Rules ?? custom;
         for (int i = 0; i < custom.Count; i++)
         {
             var (pattern, color) = custom[i];

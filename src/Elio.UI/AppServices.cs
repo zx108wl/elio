@@ -189,7 +189,7 @@ public static class AppServices
 
     private static FrostOptions LoadFrost()
     {
-        try { return Palettes.Initialize(FrostStore.Load()); }
+        try { return Palettes.Initialize(FrostStore.Load(), Settings.Highlights.Count != 0); }
         catch (Exception ex) when (ex is NewerFileException or IOException or UnauthorizedAccessException)
         {
             // A drawing preference must not keep the user from opening a terminal.
@@ -200,7 +200,12 @@ public static class AppServices
 
     internal static void SaveFrost(FrostOptions options)
     {
-        if (options == Frost) return;
+        // Reloading the same file may replace colors and compiled rules without changing preferences.
+        if ((options with { Profile = null }) == (Frost with { Profile = null }))
+        {
+            Frost = options;
+            return;
+        }
         // Retry a failed read before writing, so we never overwrite a file from a newer version.
         if (_frostUnreadable) FrostStore.Load();
         FrostStore.Save(options);

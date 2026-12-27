@@ -8,5 +8,6 @@
   "success": "#62E5CC",
   "address": "#84BAFF",
   "hardware": "#C095FF",
-  "service": "#8FB6CD"
+  "service": "#8FB6CD",
+  "rules": []
 }

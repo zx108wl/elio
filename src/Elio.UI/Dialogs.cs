@@ -1158,7 +1158,8 @@ public sealed partial class DialogHost : Panel
         openLinks.IsVisible = links is not null;
         TextBox summon = Input(settings.SummonKey, tag: "summon");
         CheckBox fromTop = Check(L.T("Drop the window down from the top of the screen"), settings.SummonFromTop, "summon-top");
-        TextBox highlights = MultiLine(string.Join('\n', settings.Highlights.Select(FormatHighlight)), "highlights");
+        string previousKeywords = string.Join('\n', settings.Highlights.Select(FormatHighlight));
+        TextBox highlights = MultiLine(previousKeywords, "highlights");
         var frost = new HighlightFields(AppServices.Frost, highlights);
         TextBlock frostError = frost.Error;
         TextBox triggers = MultiLine(string.Join('\n', settings.Triggers), "triggers");
@@ -1227,7 +1228,8 @@ public sealed partial class DialogHost : Panel
             if (lockApp.IsVisible && (lockApp.IsChecked == true) != settings.LockApp) _ = ChangeLockAsync(lockApp.IsChecked == true);
             if ((earlierStates.IsChecked == true) != settings.KeepEarlierStates) _ = ChangeEarlierStatesAsync(earlierStates.IsChecked == true);
             if (links is not null && (openLinks.IsChecked == true) != linksWereOurs) _ = ChangeLinksAsync(links, openLinks.IsChecked == true);
-            settings.Highlights = (highlights.Text ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(ParseHighlight).ToList();
+            if (highlights.Text != previousKeywords)
+                settings.Highlights = (highlights.Text ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(ParseHighlight).ToList();
             settings.Triggers = (triggers.Text ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
             next?.Invoke();
             result.TrySetResult(true);

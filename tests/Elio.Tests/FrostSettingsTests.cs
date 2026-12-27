@@ -20,8 +20,9 @@ public sealed class FrostSettingsTests(WindowFixture app)
         void CheckSettings(FrostOptions expected)
         {
             Assert.False(window.Dialogs.IsVisible);
-            Assert.Equal(expected, AppServices.Appearance.Frost);
-            Assert.Equal(expected, WindowDriver.Saved<FrostOptions>("FrostStore"));
+            Assert.Equal(expected with { Profile = null }, AppServices.Appearance.Frost with { Profile = null });
+            Assert.Equal(expected with { Profile = null }, WindowDriver.Saved<FrostOptions>("FrostStore"));
+            Assert.Equal(FrostPalette.Presets[expected.Scheme], AppServices.Appearance.Frost.Palette);
         }
 
         try
@@ -99,18 +100,24 @@ public sealed class FrostSettingsTests(WindowFixture app)
 
             Open();
             Assert.Equal(name, Files().SelectedItem);
-            File.WriteAllText(path, """{"error":"#AB90EF"}""");
+            File.WriteAllText(path, """{"error":"#AB90EF","rules":[{"keyword":"SOC_READY","color":"error"},{"regex":"FAN_[0-9]+","color":"#77DDCC"}]}""");
             Reload();
             var preview = window.Find<TextBlock>("frost-preview", window.Dialogs);
             Run error = Assert.Single(preview.Inlines!.OfType<Run>(), run => run.Text == "ERROR");
             Assert.Equal(Color.Parse("#AB90EF"), Assert.IsAssignableFrom<ISolidColorBrush>(error.Foreground).Color);
+            Assert.Contains("2", window.Find<TextBlock>("frost-rule-count", window.Dialogs).Text!);
+            Run keyword = Assert.Single(preview.Inlines!.OfType<Run>(), run => run.Text == "SOC_READY");
+            Assert.Equal(Color.Parse("#AB90EF"), Assert.IsAssignableFrom<ISolidColorBrush>(keyword.Foreground).Color);
+            Run fan = Assert.Single(preview.Inlines!.OfType<Run>(), run => run.Text == "FAN_12");
+            Assert.Equal(Color.Parse("#77DDCC"), Assert.IsAssignableFrom<ISolidColorBrush>(fan.Foreground).Color);
             Assert.Equal(0x83B9FFu, AppServices.Appearance.Frost.Palette.Error);
             Save();
             Assert.Equal(0xAB90EFu, AppServices.Appearance.Frost.Palette.Error);
+            Assert.Equal(2, AppServices.Appearance.Frost.Profile!.Rules!.Count);
 
             // A file can become invalid between preview and Save.
             Open();
-            File.WriteAllText(path, """{"error":"#12"}""");
+            File.WriteAllText(path, """{"rules":[{"regex":"[","color":"warning"}]}""");
             Save();
             Assert.True(window.Dialogs.IsVisible);
             Assert.NotEmpty(window.Find<TextBlock>("frost-validation", window.Dialogs).Text!);
@@ -124,6 +131,7 @@ public sealed class FrostSettingsTests(WindowFixture app)
             Save();
             Assert.False(window.Dialogs.IsVisible);
             Assert.Equal("Glacier", AppServices.Frost.Scheme);
+            Assert.Empty(AppServices.Frost.Profile!.Rules!);
         }
         finally
         {
@@ -152,7 +160,8 @@ public sealed class FrostSettingsTests(WindowFixture app)
             window.Find<ComboBox>("frost-scheme", window.Dialogs).SelectedItem = scheme;
             window.Click(window.Find<Button>("primary", window.Dialogs));
 
-            Assert.Equal(before with { Enabled = true, Scheme = scheme }, pane.View.Appearance.Frost);
+            Assert.Equal(before with { Enabled = true, Scheme = scheme, Profile = null }, pane.View.Appearance.Frost with { Profile = null });
+            Assert.Equal(FrostPalette.Presets[scheme], pane.View.Appearance.Frost.Palette);
             Assert.Same(session, pane.View.Session);
             Assert.Equal(1, server.Connections);
         }

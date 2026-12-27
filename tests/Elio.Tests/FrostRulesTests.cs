@@ -101,7 +101,7 @@ public sealed class FrostRulesTests
         var options = new FrostOptions
         {
             Scheme = FrostOptions.CustomScheme,
-            Custom = FrostPalette.Default with { Error = 0 }
+            Profile = new FrostProfile(FrostPalette.Default with { Error = 0 }, null)
         };
         var cells = "ERROR".Select(c => new TerminalCell { Codepoint = c, Foreground = 0xEEEEEE }).ToArray();
         FrostRow map = new();
