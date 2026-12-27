@@ -29,6 +29,7 @@ namespace Elio.UI.Terminal;
 public sealed record TerminalAppearance(double FontSize, bool Ligatures, TerminalTheme Theme, bool CopyOnSelect, bool RightClickPaste, IReadOnlyList<(Regex Pattern, uint Color)> Highlights, string? FontFamily = null, int ScrollbackLines = AppSettings.DefaultScrollbackLines, TerminalCursor CursorShape = TerminalCursor.Block, bool CursorBlink = false, double BackgroundOpacity = 1, bool LineTimes = false, bool LineNumbers = false)
 {
     public static TerminalAppearance Default { get; } = new(14, true, TerminalTheme.Default, false, false, []);
+    internal FrostOptions Frost { get; init; } = new();
 }
 
 /// <summary>Opens a connection for a terminal of the given size.</summary>
@@ -734,7 +735,10 @@ public sealed class TerminalView : Control
     private void CreateRenderer()
     {
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        _renderer = new TerminalRenderer(TerminalFonts.For(scale, _appearance.FontSize, _appearance.FontFamily), _appearance.Ligatures, _appearance.Highlights, _appearance.Theme.SelectionBackground);
+        _renderer = new TerminalRenderer(TerminalFonts.For(scale, _appearance.FontSize, _appearance.FontFamily), _appearance.Ligatures, _appearance.Highlights, _appearance.Theme.SelectionBackground)
+        {
+            Frost = _appearance.Frost
+        };
         _renderer.BackgroundAlpha = (float)SeeThrough.AlphaFor(this, _appearance.BackgroundOpacity);
         _gutter = _appearance.LineTimes || _appearance.LineNumbers ? new LineGutter(_renderer.Fonts, _appearance.LineTimes, _appearance.LineNumbers) : null;
     }

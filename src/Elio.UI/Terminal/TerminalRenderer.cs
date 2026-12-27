@@ -30,7 +30,6 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
     private sealed class RowLayer
     {
         public readonly List<(float X, float Width, uint Color)> Backgrounds = [];
-        public readonly List<(float X, float Width, uint Color)> Highlights = [];
         public readonly List<(SKTextBlob Blob, uint Color)> Text = [];
         public readonly List<(float X, float Width, float Y, uint Color)> Lines = [];
 
@@ -39,12 +38,14 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
             foreach (var (blob, _) in Text) blob.Dispose();
             Text.Clear();
             Backgrounds.Clear();
-            Highlights.Clear();
             Lines.Clear();
         }
     }
 
-    private const uint HighlightAlpha = 0x70000000;
+    // Only glyph foregrounds change. Selection and search keep their normal background layers.
+    internal FrostOptions Frost { get; init; } = new();
+    private readonly FrostRow _frost = new();
+    private bool _frostEnabled;
 
     // Matches of a search are tinted with the color of a selection, which is what the match the search is on becomes.
     private const uint SearchAlpha = 0xA0000000;
@@ -68,7 +69,6 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
     private ushort[] _glyphs = new ushort[256];
     private float[] _positions = new float[256];
     private char[] _runText = new char[256];
-    private char[] _rowText = new char[256];
     private bool _everRead;
     private readonly List<SearchHighlight> _searchMarks = [];
     private int _nextSearchMark;
@@ -114,6 +114,9 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
         long now = Environment.TickCount64;
         NextAnimation = session.AdvanceAnimations(now) is long due ? TimeSpan.FromMilliseconds(Math.Clamp(due - now, MinAnimationDelay, MaxAnimationDelay)) : null;
 
+        bool enabled = Frost.Enabled && !session.AlternateScreen;
+        if (enabled != _frostEnabled) _everRead = false;
+        _frostEnabled = enabled;
         TerminalFrame? read = session.ReadFrame(BuildRow, _everRead ? FrameRead.Changes : FrameRead.All, gutter is null ? null : _marks);
         if (read is not TerminalFrame frame) return null;
         _everRead = true;
@@ -240,12 +243,6 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
         foreach (var (x, cellsWidth, color) in row.Backgrounds)
         {
             _paint.Color = Opaque(color);
-            canvas.DrawRect(x, top, cellsWidth, fonts.CellHeight, _paint);
-        }
-
-        foreach (var (x, cellsWidth, color) in row.Highlights)
-        {
-            _paint.Color = new SKColor(HighlightAlpha | color);
             canvas.DrawRect(x, top, cellsWidth, fonts.CellHeight, _paint);
         }
 
@@ -502,7 +499,7 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
     {
         row.Clear();
         BuildBackgrounds(row, cells);
-        if (highlights.Count > 0) BuildHighlights(row, cells);
+        _frost.Prepare(cells, highlights, _frostEnabled, Frost);
         BuildText(row, cells);
         BuildLines(row, cells);
     }
@@ -610,27 +607,6 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
         _paintedKey = null;
     }
 
-    private void BuildHighlights(RowLayer row, ReadOnlySpan<TerminalCell> cells)
-    {
-        if (_rowText.Length < cells.Length) _rowText = new char[cells.Length];
-
-        // One character per cell, so a match's position in the text is its column.
-        Span<char> text = _rowText.AsSpan(0, cells.Length);
-        bool any = false;
-        for (int i = 0; i < cells.Length; i++)
-        {
-            uint codepoint = cells[i].Codepoint;
-            text[i] = codepoint == 0 ? ' ' : codepoint > char.MaxValue ? '\uFFFD' : (char)codepoint;
-            any |= codepoint is not (0 or ' ');
-        }
-
-        if (!any) return;
-
-        foreach (var (pattern, color) in highlights)
-            foreach (ValueMatch match in pattern.EnumerateMatches(text))
-                row.Highlights.Add((match.Index * fonts.CellWidth, match.Length * fonts.CellWidth, color));
-    }
-
     private void BuildBackgrounds(RowLayer row, ReadOnlySpan<TerminalCell> cells)
     {
         for (int x = 0; x < cells.Length;)
@@ -694,7 +670,7 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
             bool bold = (cell.Flags & CellFlags.Bold) != 0;
             bool italic = (cell.Flags & CellFlags.Italic) != 0;
             uint alpha = (cell.Flags & CellFlags.Faint) != 0 ? 0x99000000u : 0xFF000000u;
-            uint color = alpha | cell.Foreground;
+            uint color = alpha | _frost.Foreground(x, in cell);
             var (font, glyph) = fonts.Resolve(cell.Codepoint, bold, italic);
 
             if (cell.Cluster is not null)

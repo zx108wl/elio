@@ -10,6 +10,9 @@ namespace Elio.UI;
 public static class AppServices
 {
     private static readonly JsonFileStore<AppSettings> SettingsStore = Stores.Settings();
+    // Keep these options local, including when an unmodified Elio shares this portable data directory.
+    private static readonly JsonFileStore<FrostOptions> FrostStore =
+        new(Path.Combine(ElioPaths.DataDirectory, "frost-highlights.json"), FrostJson.Default.FrostOptions);
     private static readonly JsonFileStore<SessionLayout> LayoutStore = Stores.Layout();
     private static readonly JsonFileStore<HostLibrary> HostStore = Stores.Hosts();
     private static List<(Regex Pattern, uint Color)>? _highlights;
@@ -180,6 +183,30 @@ public static class AppServices
 
     public static AppSettings Settings { get; } = SettingsStore.Load();
 
+    private static bool _frostUnreadable;
+    internal static FrostOptions Frost { get; private set; } = LoadFrost();
+
+    private static FrostOptions LoadFrost()
+    {
+        try { return FrostStore.Load(); }
+        catch (Exception ex) when (ex is NewerFileException or IOException or UnauthorizedAccessException)
+        {
+            // A drawing preference must not keep the user from opening a terminal.
+            _frostUnreadable = true;
+            return new();
+        }
+    }
+
+    internal static void SaveFrost(FrostOptions options)
+    {
+        if (options == Frost) return;
+        // Retry a failed read before writing, so we never overwrite a file from a newer version.
+        if (_frostUnreadable) FrostStore.Load();
+        FrostStore.Save(options);
+        _frostUnreadable = false;
+        Frost = options;
+    }
+
     /// <summary>This device's side of the settings that follow the user to their other devices.</summary>
     internal static SettingsFollower FollowedSettings { get; } = new(Settings);
 
@@ -246,7 +273,7 @@ public static class AppServices
         Settings.CursorBlink,
         SeeThrough.Fraction(Settings.BackgroundOpacity, MobileLayout),
         Settings.LineTimes,
-        Settings.LineNumbers);
+        Settings.LineNumbers) { Frost = Frost };
 
     /// <summary>Whether the operating system is set to dark. True where that cannot be told, since dark is Elio's own look.</summary>
     public static bool SystemIsDark =>
