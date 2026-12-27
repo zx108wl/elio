@@ -63,7 +63,9 @@ public sealed class WindowFixture : IDisposable
     {
         // The app reads its settings and servers the first time anything asks for them, and keeps them, with the
         // vault, for as long as the process lives. If no test asked before, that is now.
-        _ = AppServices.Settings;
+        // App.Initialize otherwise selects the host's language after test expectations have been translated.
+        // Keep the window and any subsequent tests in the same language, regardless of test order.
+        AppServices.Settings.Language = "en";
         _session = HeadlessUnitTestSession.StartNew(typeof(WindowTestApp));
     }
 
