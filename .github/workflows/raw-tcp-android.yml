@@ -1,0 +1,85 @@
+name: Elio Raw TCP Android device test
+
+on:
+  push:
+    branches: [test/raw-tcp-android]
+
+permissions:
+  contents: read
+
+jobs:
+  device-apk:
+    if: github.repository == 'zx108wl/elio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Confirm the application sources match c86b98c
+        run: |
+          test "$(git rev-parse HEAD:src)" = c72b50201ad70ec68626809648c34aa8950a7ade
+          test "$(git rev-parse HEAD:build)" = 00f75c273e9f81c73421164a19412e52836c2c85
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build Android terminal engines
+        run: |
+          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" sh build/native.sh android-arm64 android-arm android-x64
+          for arch in android-arm64 android-arm android-x64; do
+            test -s "native/out/$arch/lib/libghostty-vt.so"
+          done
+      - name: Install the Android workload
+        run: dotnet workload install android
+      - name: Give the test app its own label and leave external links to the installed app
+        shell: python
+        run: |
+          from pathlib import Path
+          directory = Path('src/Elio.Android')
+          activity = directory / 'MainActivity.cs'
+          text = activity.read_text()
+          start = text.index('// The link in the QR code')
+          stop = text.index('public class MainActivity', start)
+          assert text.count('[IntentFilter(') == text[start:stop].count('[IntentFilter(') == 3
+          assert text.count('Label = "Elio"') == 1
+          activity.write_text((text[:start] + text[stop:]).replace('Label = "Elio"', 'Label = "Elio TCP Test"'))
+          manifest = directory / 'Properties/AndroidManifest.xml'
+          text = manifest.read_text()
+          assert text.count('android:label="Elio"') == 1
+          manifest.write_text(text.replace('android:label="Elio"', 'android:label="Elio TCP Test"'))
+      - name: Build a stand-alone test APK with a temporary signing key
+        run: |
+          dotnet publish src/Elio.Android -c Release -o publish \
+            -p:ApplicationId=sh.elio.rawtcptest -p:ApplicationVersion="$GITHUB_RUN_NUMBER" \
+            -p:ApplicationDisplayVersion=0.6.0-rawtcp-c86b98c -p:Version=0.6.0 -p:AndroidKeyStore=false \
+            -p:AndroidPackageFormats=apk
+      - name: Verify package ID, signature and bundled terminal libraries
+        run: |
+          set -euo pipefail
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          mkdir -p dist
+          apk=dist/Elio-RawTCP-c86b98c-Android.apk
+          cp publish/*-Signed.apk "$apk"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" > package-info.txt
+          grep -F "package: name='sh.elio.rawtcptest'" package-info.txt
+          grep -F "application-label:'Elio TCP Test'" package-info.txt
+          unzip -Z1 "$apk" > apk-entries.txt
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            grep -Fx "lib/$abi/libghostty-vt.so" apk-entries.txt
+          done
+          cd dist
+          sha256sum *.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Elio-RawTCP-c86b98c-Android
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
