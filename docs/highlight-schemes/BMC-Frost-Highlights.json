@@ -1,0 +1,28 @@
+{
+  "user": "#62E5F6",
+  "host": "#8ABFFF",
+  "path": "#B7BEFF",
+  "sign": "#88F6DE",
+  "error": "#DFABFF",
+  "warning": "#B9AEFF",
+  "success": "#62E5CC",
+  "address": "#84BAFF",
+  "hardware": "#C095FF",
+  "service": "#8FB6CD",
+  "rules": [
+    { "regex": "\\b(?:ok|pass(?:ed)?|success(?:ful(?:ly)?)?|succeeded|healthy|connected|online)\\b|成 ?功|通 ?过|已 ?连 ?接", "color": "success" },
+    { "regex": "\\b(?:warn(?:ing)?|alert|retry(?:ing)?|retries|degraded|unstable|dropped|throttl(?:ed|ing)|missed [0-9]{1,10} messages)\\b|警 ?告|告 ?警|重 ?试|降 ?级", "color": "warning" },
+    { "regex": "\\b(?:err(?:or)?|fail(?:ed|ure|ing)?|fatal|crit(?:ical)?|panic|exception|segfault|aborted|timeout|timed[ -]out|denied|refused|unreachable|disconnected|offline|oom|no such file or directory|unknownobject)\\b|错 ?误|失 ?败|超 ?时|拒 ?绝|异 ?常", "color": "error" },
+    { "regex": "\\b(?:(?:cpu|pch|dimm|vr)[0-9]{0,3}[_ -])?(?:caterr|mcerr|ierr|mce|thermtrip|prochot|vr[_ -]?hot|frb2|pwrgd[_ -]loss)(?:_n)?\\b#?", "color": "hardware" },
+    { "regex": "\\b(?:ecc[_ -](?:ue|ce|uncorrectable|correctable|error)|(?:un)?correctable[_ -]ecc|(?:watchdog[0-9]{0,3}[ :_-]{1,4}){1,3}(?:expired|timeout|did not stop))\\b#?", "color": "hardware" },
+    { "regex": "\\b(?:(?:psu|fan|vrm|dimm|cpu)[_ -]?[0-9a-z]{0,3}[_ -](?:fault|fail(?:ure|ed)?|lost|trip|stall(?:ed)?|overheat)|over[_ -]?(?:temp(?:erature)?|voltage|current)|under[_ -]?voltage)\\b#?|过 ?温|过 ?压|欠 ?压|过 ?流|风 ?扇 ?故 ?障|电 ?源 ?故 ?障", "color": "hardware" },
+    { "regex": "\\b[a-z][a-z0-9_.@-]*\\[[0-9]{1,10}\\]:", "color": "service" },
+    { "regex": "(?:::ffff:)?\\b(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\b", "color": "address" },
+    { "regex": "\\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\\b", "color": "address" },
+    { "regex": "(?:\\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5}::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5}\\b)?|::[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5}\\b)", "color": "address" },
+    { "regex": "^[ \\t]*\\[?[a-z_][a-z0-9_.-]*@(?:[a-z0-9_][a-z0-9_.-]*|\\[[0-9a-f:]+\\])(?::[~/][^#$\\r\\n]*| [^\\]#$\\r\\n]*\\]|\\])?[#$]", "color": "sign" },
+    { "regex": "^[ \\t]*\\[?[a-z_][a-z0-9_.-]*@(?:[a-z0-9_][a-z0-9_.-]*|\\[[0-9a-f:]+\\])(?::[~/][^#$\\r\\n]*| [^\\]#$\\r\\n]*\\]|\\])", "color": "path" },
+    { "regex": "^[ \\t]*\\[?[a-z_][a-z0-9_.-]*@(?:[a-z0-9_][a-z0-9_.-]*|\\[[0-9a-f:]+\\])", "color": "host" },
+    { "regex": "^[ \\t]*\\[?[a-z_][a-z0-9_.-]*@", "color": "user" }
+  ]
+}

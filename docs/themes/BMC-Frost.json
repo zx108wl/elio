@@ -1,0 +1,23 @@
+{
+  "name": "BMC Frost",
+  "foreground": "#CCDCEC",
+  "background": "#0F1216",
+  "cursorColor": "#87E3FA",
+  "selectionBackground": "#2B3A55",
+  "black": "#1B2433",
+  "red": "#DB9CFF",
+  "green": "#61DFCE",
+  "yellow": "#B7B7FF",
+  "blue": "#82B5FF",
+  "purple": "#AA9AFD",
+  "cyan": "#63D9F6",
+  "white": "#D3E0ED",
+  "brightBlack": "#899DB4",
+  "brightRed": "#ECB4FF",
+  "brightGreen": "#88F6DE",
+  "brightYellow": "#CAD0FF",
+  "brightBlue": "#A1CAFF",
+  "brightPurple": "#C5B4FF",
+  "brightCyan": "#91EFFF",
+  "brightWhite": "#EDF5FF"
+}
